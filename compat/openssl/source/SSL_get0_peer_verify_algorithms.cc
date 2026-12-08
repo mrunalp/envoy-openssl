@@ -1,8 +1,6 @@
 #include <openssl/ssl.h>
 #include <ossl.h>
 
-#include "log.h"
-
 static void freefunc(void* parent, void* ptr, CRYPTO_EX_DATA* ad, int idx, long argl, void* argp) {
   delete[] static_cast<uint16_t*>(ptr);
 }
@@ -21,12 +19,6 @@ static void freefunc(void* parent, void* ptr, CRYPTO_EX_DATA* ad, int idx, long 
 // constants, defined in <openssl/ssl.h>:
 //
 
-// At the time of writing, this function is only used in testing, and the only
-// sigalg values it is expected to report are:
-//      SSL_SIGN_RSA_PSS_RSAE_SHA256
-//      SSL_SIGN_RSA_PKCS1_SHA256
-//      SSL_SIGN_ECDSA_SECP256R1_SHA256
-//
 // In order to return an array, via the out_sigalsgs parameter, without it
 // leaking, we associate it the SSL object via the extdata mechanism. That way,
 // it either gets deleted in this function when replacing it with a new value,
@@ -61,28 +53,13 @@ OPENSSL_EXPORT size_t SSL_get0_peer_verify_algorithms(const SSL* ssl,
   }
 
   for (int i = 0; i < nsigalgs; i++) {
-    int sign{-1};
-    int hash{-1};
-    int signhash{-1};
-    unsigned char rsign{0};
-    unsigned char rhash{0};
-
-    if (ossl_SSL_get_sigalgs(const_cast<SSL*>(ssl), i, &sign, &hash, &signhash, &rsign, &rhash) ==
-        0) {
+    unsigned char signature, hash;
+    if (ossl_SSL_get_sigalgs(const_cast<SSL*>(ssl), i, nullptr, nullptr, nullptr, &signature,
+                             &hash) == 0) {
       return 0;
     }
-
-    if (signhash == NID_ecdsa_with_SHA256) {
-      sigalgs[i] = SSL_SIGN_ECDSA_SECP256R1_SHA256;
-    } else if (signhash == NID_sha256WithRSAEncryption) {
-      sigalgs[i] = SSL_SIGN_RSA_PKCS1_SHA256;
-    } else if ((sign == ossl_NID_rsassaPss) && (hash == ossl_NID_sha256)) {
-      sigalgs[i] = SSL_SIGN_RSA_PSS_RSAE_SHA256;
-    } else {
-      bssl_compat_error("Unhandled sigalg : sign=%d, hash=%d, signhash=%d, rsign=%d, rhash=%d",
-                        sign, hash, signhash, (int)rsign, (int)rhash);
-      sigalgs[i] = 0;
-    }
+    // OpenSSL exposes the two wire bytes even for TLS 1.3 schemes without a separate hash.
+    sigalgs[i] = static_cast<uint16_t>((hash << 8) | signature);
   }
 
   *out_sigalgs = sigalgs;

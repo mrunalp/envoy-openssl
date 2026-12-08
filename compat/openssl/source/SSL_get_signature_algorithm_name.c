@@ -17,6 +17,9 @@ const char *SSL_get_signature_algorithm_name(uint16_t sigalg, int include_curve)
     case SSL_SIGN_RSA_PSS_RSAE_SHA256:    return "rsa_pss_rsae_sha256";
     case SSL_SIGN_RSA_PSS_RSAE_SHA384:    return "rsa_pss_rsae_sha384";
     case SSL_SIGN_RSA_PSS_RSAE_SHA512:    return "rsa_pss_rsae_sha512";
+    case SSL_SIGN_ML_DSA_44:              return "mldsa44";
+    case SSL_SIGN_ML_DSA_65:              return "mldsa65";
+    case SSL_SIGN_ML_DSA_87:              return "mldsa87";
     case SSL_SIGN_ED25519:                return "ed25519";
   }
 

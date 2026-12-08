@@ -20,6 +20,18 @@ extern "C" int EVP_PKEY_id(const EVP_PKEY* pkey) {
   case ossl_EVP_PKEY_HKDF:
     return EVP_PKEY_HKDF;
   case ossl_EVP_PKEY_NONE:
+    // OpenSSL 3.5 returns NID_undef for the legacy base ID of provider-backed ML-DSA keys.
+    if (pkey != nullptr && ossl.ossl_EVP_PKEY_get_id(pkey) == ossl_EVP_PKEY_KEYMGMT) {
+      if (ossl.ossl_EVP_PKEY_is_a(pkey, "ML-DSA-44")) {
+        return EVP_PKEY_ML_DSA_44;
+      }
+      if (ossl.ossl_EVP_PKEY_is_a(pkey, "ML-DSA-65")) {
+        return EVP_PKEY_ML_DSA_65;
+      }
+      if (ossl.ossl_EVP_PKEY_is_a(pkey, "ML-DSA-87")) {
+        return EVP_PKEY_ML_DSA_87;
+      }
+    }
     return EVP_PKEY_NONE;
   case ossl_EVP_PKEY_RSA:
     return EVP_PKEY_RSA;

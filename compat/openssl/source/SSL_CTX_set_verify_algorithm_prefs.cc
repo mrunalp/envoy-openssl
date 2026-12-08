@@ -1,7 +1,27 @@
 #include <openssl/ssl.h>
 #include <ossl.h>
 
+#include <string>
 #include <vector>
+
+// OpenSSL's NID-pair API only searches its legacy table. Provider signature schemes
+// are configured by TLS name, including any classical schemes in the same list.
+static int setSignatureSchemeNames(SSL_CTX* ctx, const uint16_t* prefs, size_t num_prefs) {
+  std::string names;
+  for (size_t i = 0; i < num_prefs; ++i) {
+    const char* name = SSL_get_signature_algorithm_name(prefs[i], 1 /* include curve */);
+    if (name == nullptr) {
+      ossl_ERR_raise_data(ossl_ERR_LIB_SSL, ossl_ERR_R_INTERNAL_ERROR,
+                          "unknown signature algorithm : %d", prefs[i]);
+      return 0;
+    }
+    if (i != 0) {
+      names.push_back(':');
+    }
+    names.append(name);
+  }
+  return ossl.ossl_SSL_CTX_set1_sigalgs_list(ctx, names.c_str());
+}
 
 /*
  * https://github.com/google/boringssl/blob/098695591f3a2665fccef83a3732ecfc99acdcdd/src/include/openssl/ssl.h#L2639
@@ -9,6 +29,15 @@
  */
 extern "C" int SSL_CTX_set_verify_algorithm_prefs(SSL_CTX* ctx, const uint16_t* prefs,
                                                   size_t num_prefs) {
+  for (size_t i = 0; i < num_prefs; ++i) {
+    switch (prefs[i]) {
+    case SSL_SIGN_ML_DSA_44:
+    case SSL_SIGN_ML_DSA_65:
+    case SSL_SIGN_ML_DSA_87:
+      return setSignatureSchemeNames(ctx, prefs, num_prefs);
+    }
+  }
+
   static const struct { // Copied from boringssl/ssl/ssl_privkey.cc
     int pkey_type;
     int hash_nid;

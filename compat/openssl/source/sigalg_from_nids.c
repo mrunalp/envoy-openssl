@@ -25,6 +25,9 @@ uint16_t sigalg_from_nids(int pkey_nid, int dgst_nid) {
     { NID_X9_62_id_ecPublicKey, NID_sha512, SSL_SIGN_ECDSA_SECP521R1_SHA512 },
 
     { NID_ED25519, NID_undef, SSL_SIGN_ED25519 },
+    { ossl_NID_ML_DSA_44, NID_undef, SSL_SIGN_ML_DSA_44 },
+    { ossl_NID_ML_DSA_65, NID_undef, SSL_SIGN_ML_DSA_65 },
+    { ossl_NID_ML_DSA_87, NID_undef, SSL_SIGN_ML_DSA_87 },
   };
 
   for(int i = 0; i < (sizeof(sigalgs) / sizeof(sigalgs[0])); i++) {
