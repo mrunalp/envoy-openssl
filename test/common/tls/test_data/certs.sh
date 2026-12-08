@@ -324,6 +324,12 @@ generate_ecdsa_key san_dns_ecdsa_1
 generate_x509_cert san_dns_ecdsa_1 ca
 rm -f san_dns_ecdsa_1_cert.cfg
 
+# Sign the ML-DSA public key with the same RSA test CA as the classical certificates.
+openssl x509 -new -force_pubkey <(openssl pkey -in san_dns_mldsa65_1_key.pem -pubout) \
+    -subj "/CN=Test Server1" -CA ca_cert.pem -CAkey ca_key.pem -days "${DEFAULT_VALIDITY_DAYS}" \
+    -extensions v3_ca -extfile san_dns_server1_cert.cfg -out san_dns_mldsa65_1_cert.pem
+generate_info_header san_dns_mldsa65_1
+
 # Generate san_dns_ecdsa_2_cert.pem
 cp san_dns_server2_cert.cfg san_dns_ecdsa_2_cert.cfg
 generate_ecdsa_key san_dns_ecdsa_2

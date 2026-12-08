@@ -8,6 +8,10 @@
 #include <openssl/tls1.h>
 #include <sys/socket.h>
 
+#ifdef BSSL_COMPAT
+#include <ossl.h>
+#endif
+
 #include <future>
 #include <thread>
 
@@ -1434,6 +1438,68 @@ TEST(SSLTest, test_SSL_alert_from_verify_result) {
   ASSERT_EQ(SSL_AD_CERTIFICATE_EXPIRED, SSL_alert_from_verify_result(X509_V_ERR_CERT_HAS_EXPIRED));
   ASSERT_EQ(SSL_AD_CERTIFICATE_EXPIRED, SSL_alert_from_verify_result(X509_V_ERR_CRL_HAS_EXPIRED));
 }
+
+#ifdef BSSL_COMPAT
+// Exercise the provider-backed EVP_PKEY and the wire signature scheme together.
+TEST(SSLTest, MlDsaHandshakes) {
+  const struct {
+    const char* key_name;
+    int key_type;
+    const char* tls_name;
+    uint16_t scheme;
+  } cases[] = {{"ML-DSA-44", EVP_PKEY_ML_DSA_44, "mldsa44", SSL_SIGN_ML_DSA_44},
+               {"ML-DSA-65", EVP_PKEY_ML_DSA_65, "mldsa65", SSL_SIGN_ML_DSA_65},
+               {"ML-DSA-87", EVP_PKEY_ML_DSA_87, "mldsa87", SSL_SIGN_ML_DSA_87}};
+
+  for (const auto& test : cases) {
+    SCOPED_TRACE(test.tls_name);
+    bssl::UniquePtr<EVP_PKEY> key(ossl.ossl_EVP_PKEY_Q_keygen(nullptr, nullptr, test.key_name));
+    ASSERT_NE(nullptr, key);
+    EXPECT_EQ(test.key_type, EVP_PKEY_id(key.get()));
+    EXPECT_EQ(test.key_type, SSL_get_signature_algorithm_key_type(test.scheme));
+    EXPECT_STREQ(test.tls_name, SSL_get_signature_algorithm_name(test.scheme, 1));
+
+    // Reuse the subject and validity from the test certificate for a self-signed ML-DSA leaf.
+    bssl::UniquePtr<BIO> pem(BIO_new_mem_buf(server_1_cert_pem_str, -1));
+    bssl::UniquePtr<X509> cert(PEM_read_bio_X509(pem.get(), nullptr, nullptr, nullptr));
+    ASSERT_NE(nullptr, cert);
+    ASSERT_EQ(1, ossl.ossl_X509_set_pubkey(cert.get(), key.get()));
+    ASSERT_EQ(1, ossl.ossl_X509_set_issuer_name(cert.get(), X509_get_subject_name(cert.get())));
+    ASSERT_GT(ossl.ossl_X509_sign(cert.get(), key.get(), nullptr), 0);
+
+    bssl::UniquePtr<SSL_CTX> server_ctx(SSL_CTX_new(TLS_server_method()));
+    bssl::UniquePtr<SSL_CTX> client_ctx(SSL_CTX_new(TLS_client_method()));
+    ASSERT_EQ(1, SSL_CTX_use_certificate(server_ctx.get(), cert.get()));
+    ASSERT_EQ(1, SSL_CTX_use_PrivateKey(server_ctx.get(), key.get()));
+    ASSERT_EQ(1, SSL_CTX_set_verify_algorithm_prefs(client_ctx.get(), &test.scheme, 1));
+    bssl::UniquePtr<SSL> server(SSL_new(server_ctx.get()));
+    bssl::UniquePtr<SSL> client(SSL_new(client_ctx.get()));
+    int sockets[2];
+    ASSERT_EQ(0, socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK, 0, sockets));
+    SocketCloser close[]{sockets[0], sockets[1]};
+    ASSERT_EQ(1, SSL_set_fd(server.get(), sockets[0]));
+    ASSERT_EQ(1, SSL_set_fd(client.get(), sockets[1]));
+    SSL_set_accept_state(server.get());
+    SSL_set_connect_state(client.get());
+    uint16_t expected_scheme = test.scheme;
+    SSL_set_cert_cb(
+        server.get(),
+        [](SSL* ssl, void* arg) -> int {
+          const uint16_t* schemes = nullptr;
+          const size_t count = SSL_get0_peer_verify_algorithms(ssl, &schemes);
+          EXPECT_EQ(1u, count);
+          if (count == 1) {
+            EXPECT_EQ(*static_cast<const uint16_t*>(arg), schemes[0]);
+          }
+          return 1;
+        },
+        &expected_scheme);
+    ASSERT_TRUE(CompleteHandshakes(client.get(), server.get()));
+    EXPECT_EQ(TLS1_3_VERSION, SSL_version(client.get()));
+    EXPECT_EQ(test.scheme, SSL_get_peer_signature_algorithm(client.get()));
+  }
+}
+#endif // BSSL_COMPAT
 
 TEST(SSLTest, test_SSL_get0_peer_verify_algorithms) {
   TempFile root_ca_cert_pem{root_ca_cert_pem_str};

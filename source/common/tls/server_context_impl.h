@@ -44,6 +44,9 @@ namespace Tls {
 Ssl::CurveNIDVector getClientCurveNIDSupported(CBS& cbs);
 bool isClientOcspCapable(const SSL_CLIENT_HELLO& ssl_client_hello);
 
+// Returns whether `pkey_type` is the key type of an ML-DSA signature algorithm.
+bool isMlDsaKeyType(int pkey_type);
+
 class ServerContextImpl : public ContextImpl,
                           public Envoy::Ssl::ServerContext,
                           public Envoy::Ssl::TlsCertificateSelectorContext {
@@ -69,6 +72,8 @@ public:
                  bool client_ocsp_capable, bool* cert_matched_sni);
 
   Ssl::CurveNIDVector getClientEcdsaCapabilities(const SSL_CLIENT_HELLO& ssl_client_hello) const;
+  Ssl::MlDsaPkeyTypeVector
+  getClientMlDsaCapabilities(const SSL_CLIENT_HELLO& ssl_client_hello) const;
 
 protected:
   ServerContextImpl(

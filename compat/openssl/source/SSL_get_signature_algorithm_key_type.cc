@@ -28,6 +28,12 @@ extern "C" int SSL_get_signature_algorithm_key_type(uint16_t sigalg) {
     return EVP_PKEY_RSA;
   case SSL_SIGN_RSA_PSS_RSAE_SHA512:
     return EVP_PKEY_RSA;
+  case SSL_SIGN_ML_DSA_44:
+    return EVP_PKEY_ML_DSA_44;
+  case SSL_SIGN_ML_DSA_65:
+    return EVP_PKEY_ML_DSA_65;
+  case SSL_SIGN_ML_DSA_87:
+    return EVP_PKEY_ML_DSA_87;
   case SSL_SIGN_ED25519:
     return EVP_PKEY_ED25519;
   }

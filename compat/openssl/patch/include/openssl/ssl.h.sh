@@ -253,3 +253,12 @@ cat >> "$1" <<'EOF'
 #define SSL_ERROR_WANT_CERTIFICATE_VERIFY 16
 #endif
 EOF
+
+# TLS 1.3 signature schemes supported by OpenSSL 3.5 and newer.
+cat >> "$1" <<'EOF'
+#ifndef SSL_SIGN_ML_DSA_44
+#define SSL_SIGN_ML_DSA_44 0x0904
+#define SSL_SIGN_ML_DSA_65 0x0905
+#define SSL_SIGN_ML_DSA_87 0x0906
+#endif
+EOF
