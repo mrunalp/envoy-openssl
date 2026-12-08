@@ -52,10 +52,17 @@ private:
   // Currently, at most one certificate of a given key type may be specified for each exact
   // server name or wildcard domain name.
   using PkeyTypesMap = absl::flat_hash_map<int, std::reference_wrapper<const Ssl::TlsContext>>;
+  struct CertificatesForName {
+    PkeyTypesMap by_key_type_;
+#ifdef ENVOY_SSL_OPENSSL
+    // Before ML-DSA support, provider-backed keys shared the EVP_PKEY_NONE slot.
+    const Ssl::TlsContext* first_legacy_provider_key_{};
+#endif
+  };
   // Both exact server names and wildcard domains are part of the same map, in which wildcard
   // domains are prefixed with "." (i.e. ".example.com" for "*.example.com") to differentiate
   // between exact and wildcard entries.
-  using ServerNamesMap = absl::flat_hash_map<std::string, PkeyTypesMap>;
+  using ServerNamesMap = absl::flat_hash_map<std::string, CertificatesForName>;
 
   void populateServerNamesMap(const Ssl::TlsContext& ctx, const int pkey_id);
 

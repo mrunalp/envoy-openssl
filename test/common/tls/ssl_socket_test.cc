@@ -37,6 +37,7 @@
 #include "test/common/tls/test_data/san_dns4_cert_info.h"
 #include "test/common/tls/test_data/san_dns_cert_info.h"
 #include "test/common/tls/test_data/san_dns_ecdsa_1_cert_info.h"
+#include "test/common/tls/test_data/san_dns_mldsa44_1_cert_info.h"
 #include "test/common/tls/test_data/san_dns_mldsa65_1_cert_info.h"
 #include "test/common/tls/test_data/san_dns_rsa_1_cert_info.h"
 #include "test/common/tls/test_data/san_dns_rsa_2_cert_info.h"
@@ -2278,6 +2279,19 @@ constexpr absl::string_view kTls13WithMlDsa65 = R"EOF(
     - rsa_pss_rsae_sha256
     - mldsa65)EOF";
 
+// Both certificates have server1.example.com in their SAN.
+std::string mlDsaServerCtxYaml(absl::string_view first, absl::string_view second,
+                               absl::string_view tls_params = "{}") {
+  std::string yaml =
+      absl::StrCat("common_tls_context:\n  tls_params: ", tls_params, "\n  tls_certificates:\n");
+  for (auto cert : {first, second}) {
+    const std::string path = absl::StrCat("{{ test_rundir }}/test/common/tls/test_data/", cert);
+    absl::StrAppend(&yaml, "  - certificate_chain:\n      filename: \"", path,
+                    "_cert.pem\"\n    private_key:\n      filename: \"", path, "_key.pem\"\n");
+  }
+  return yaml;
+}
+
 } // namespace
 
 // An ML-DSA certificate is preferred over ECDSA and RSA ones for a client that offers the signature
@@ -2386,6 +2400,59 @@ TEST_P(SslSocketTest, MultiCertSkipUnsupportedMlDsa) {
                                server_ctx_yaml, true, version_);
   testUtil(test_options);
 }
+
+TEST_P(SslSocketTest, MultiCertMlDsaListenerSignatureAlgorithms) {
+  if (FIPS_mode()) {
+    GTEST_SKIP() << "ML-DSA leaf certificates are disabled in FIPS mode";
+  }
+  struct TestCase {
+    absl::string_view listener_params;
+    absl::string_view expected_hash;
+  };
+  const TestCase cases[] = {
+      {"{signature_algorithms: [ecdsa_secp256r1_sha256]}", TEST_SAN_DNS_ECDSA_1_CERT_256_HASH},
+      {"{signature_algorithms: [ecdsa_secp256r1_sha256, mldsa44]}",
+       TEST_SAN_DNS_ECDSA_1_CERT_256_HASH},
+      {"{signature_algorithms: [ecdsa_secp256r1_sha256, mldsa65]}",
+       TEST_SAN_DNS_MLDSA65_1_CERT_256_HASH},
+      {"{compliance_policies: [FIPS_202205]}", TEST_SAN_DNS_ECDSA_1_CERT_256_HASH},
+#ifdef ENVOY_SSL_OPENSSL
+      {"{signature_algorithms: [ecdsa_secp256r1_sha256, '?ML-DSA-65']}",
+       TEST_SAN_DNS_MLDSA65_1_CERT_256_HASH},
+#endif
+  };
+  // The v1.38 OpenSSL FIPS_202205 policy uses P-384 for key exchange.
+  const auto client_params = absl::StrCat(kTls13WithMlDsa65, "\n    ecdh_curves: [P-384, P-256]");
+  for (const auto& test_case : cases) {
+    SCOPED_TRACE(test_case.listener_params);
+    TestUtilOptions options(
+        mlDsaClientCtxYaml("server1.example.com", client_params, test_case.expected_hash),
+        mlDsaServerCtxYaml("san_dns_mldsa65_1", "san_dns_ecdsa_1", test_case.listener_params), true,
+        version_);
+    testUtil(options);
+  }
+}
+
+#ifdef ENVOY_SSL_OPENSSL
+TEST_P(SslSocketTest, MultiCertMlDsaRollbackKeepsFirstParameterSet) {
+  if (FIPS_mode()) {
+    GTEST_SKIP() << "ML-DSA leaf certificates are disabled in FIPS mode";
+  }
+  TestScopedRuntime scoped_runtime;
+  scoped_runtime.mergeValues(
+      {{"envoy.reloadable_features.tls_mldsa_certificate_selection", "false"}});
+  const auto client_params = absl::StrCat(kTls13WithMlDsa65, "\n    - mldsa44");
+  for (const bool first_is_44 : {true, false}) {
+    const auto server = first_is_44 ? mlDsaServerCtxYaml("san_dns_mldsa44_1", "san_dns_mldsa65_1")
+                                    : mlDsaServerCtxYaml("san_dns_mldsa65_1", "san_dns_mldsa44_1");
+    const auto* hash =
+        first_is_44 ? TEST_SAN_DNS_MLDSA44_1_CERT_256_HASH : TEST_SAN_DNS_MLDSA65_1_CERT_256_HASH;
+    TestUtilOptions options(mlDsaClientCtxYaml("server1.example.com", client_params, hash), server,
+                            true, version_);
+    testUtil(options);
+  }
+}
+#endif
 
 // With envoy.reloadable_features.tls_mldsa_certificate_selection disabled, an ML-DSA certificate is
 // handled like an RSA one, so the ECDSA certificate is preferred.
