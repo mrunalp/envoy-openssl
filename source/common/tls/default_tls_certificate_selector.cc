@@ -10,6 +10,14 @@ namespace Extensions {
 namespace TransportSockets {
 namespace Tls {
 
+#ifdef ENVOY_SSL_OPENSSL
+namespace {
+bool sharedLegacyProviderKeyType(int pkey_id) {
+  return pkey_id == EVP_PKEY_NONE || isMlDsaKeyType(pkey_id);
+}
+} // namespace
+#endif
+
 DefaultTlsCertificateSelector::DefaultTlsCertificateSelector(
     const Ssl::ServerContextConfig& config, Ssl::TlsCertificateSelectorContext& selector_ctx)
     : server_ctx_(dynamic_cast<ServerContextImpl&>(selector_ctx)),
@@ -39,20 +47,14 @@ void DefaultTlsCertificateSelector::populateServerNamesMap(const Ssl::TlsContext
     if (absl::StartsWith(sn, "*.")) {
       sn_pattern = sn.substr(1);
     }
-    PkeyTypesMap pkey_types_map;
-    // Multiple certs with different key type are allowed for one server name pattern.
-    auto sn_match = server_names_map_.try_emplace(sn_pattern, pkey_types_map).first;
-    auto pt_match = sn_match->second.find(pkey_id);
-    if (pt_match != sn_match->second.end()) {
-      // When there are duplicate names, prefer the earlier one.
-      //
-      // If all of the SANs in a certificate are unused due to duplicates, it could be useful
-      // to issue a warning, but that would require additional tracking that hasn't been
-      // implemented.
-      return;
+    auto& certs = server_names_map_[sn_pattern];
+    // Keep the first configured certificate for each key type.
+    certs.by_key_type_.try_emplace(pkey_id, std::cref(ctx));
+#ifdef ENVOY_SSL_OPENSSL
+    if (certs.first_legacy_provider_key_ == nullptr && sharedLegacyProviderKeyType(pkey_id)) {
+      certs.first_legacy_provider_key_ = &ctx;
     }
-    sn_match->second.emplace(
-        std::pair<int, std::reference_wrapper<const Ssl::TlsContext>>(pkey_id, ctx));
+#endif
   };
 
   bssl::UniquePtr<GENERAL_NAMES> san_names(static_cast<GENERAL_NAMES*>(
@@ -257,15 +259,21 @@ DefaultTlsCertificateSelector::findTlsContextImpl(
     return selected_rank == best_rank;
   };
 
-  auto select_from_map = [this, &consider](absl::string_view server_name) -> void {
+  auto select_from_map = [&](absl::string_view server_name) -> void {
     auto it = server_names_map_.find(server_name);
     if (it == server_names_map_.end()) {
       return;
     }
     // The map is unordered, so consider all of its certificates, at most one for each key type.
-    const auto& pkey_types_map = it->second;
-    for (const auto& entry : pkey_types_map) {
-      consider(entry.second.get());
+    const auto& certs = it->second;
+    for (const auto& [key_type, ctx] : certs.by_key_type_) {
+#ifdef ENVOY_SSL_OPENSSL
+      if (client_mldsa_capabilities == nullptr && sharedLegacyProviderKeyType(key_type) &&
+          &ctx.get() != certs.first_legacy_provider_key_) {
+        continue;
+      }
+#endif
+      consider(ctx.get());
     }
   };
 

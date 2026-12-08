@@ -34,8 +34,10 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/container/node_hash_set.h"
+#include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_join.h"
+#include "absl/strings/str_split.h"
 #include "cert_validator/cert_validator.h"
 #include "openssl/evp.h"
 #include "openssl/hmac.h"
@@ -110,17 +112,38 @@ bool getSignatureAlgorithms(const SSL_CLIENT_HELLO& ssl_client_hello, CBS& signa
 struct MlDsaScheme {
   uint16_t signature_algorithm;
   int key_type;
+  absl::string_view openssl_name;
 };
 
 #ifdef SSL_SIGN_ML_DSA_44
 constexpr std::array<MlDsaScheme, 3> MlDsaSchemes{{
-    {SSL_SIGN_ML_DSA_44, EVP_PKEY_ML_DSA_44},
-    {SSL_SIGN_ML_DSA_65, EVP_PKEY_ML_DSA_65},
-    {SSL_SIGN_ML_DSA_87, EVP_PKEY_ML_DSA_87},
+    {SSL_SIGN_ML_DSA_44, EVP_PKEY_ML_DSA_44, "ML-DSA-44"},
+    {SSL_SIGN_ML_DSA_65, EVP_PKEY_ML_DSA_65, "ML-DSA-65"},
+    {SSL_SIGN_ML_DSA_87, EVP_PKEY_ML_DSA_87, "ML-DSA-87"},
 }};
 #else
 constexpr std::array<MlDsaScheme, 0> MlDsaSchemes{};
 #endif
+
+Ssl::MlDsaPkeyTypeVector enabledMlDsaKeyTypes(absl::string_view signature_algorithms) {
+  Ssl::MlDsaPkeyTypeVector enabled;
+  for (const auto& scheme : MlDsaSchemes) {
+    // The TLS library has already validated the list. OpenSSL also accepts optional names
+    // prefixed with '?' and its provider's spelling (e.g. ML-DSA-65).
+    const auto matches = [&](absl::string_view name) {
+      name = absl::StripAsciiWhitespace(name);
+      absl::ConsumePrefix(&name, "?");
+      return absl::EqualsIgnoreCase(
+                 name, SSL_get_signature_algorithm_name(scheme.signature_algorithm, 1)) ||
+             absl::EqualsIgnoreCase(name, scheme.openssl_name);
+    };
+    if (signature_algorithms.empty() ||
+        absl::c_any_of(absl::StrSplit(signature_algorithms, ':'), matches)) {
+      enabled.push_back(scheme.key_type);
+    }
+  }
+  return enabled;
+}
 
 int mlDsaKeyType(uint16_t signature_algorithm) {
   for (const auto& scheme : MlDsaSchemes) {
@@ -176,6 +199,12 @@ ServerContextImpl::ServerContextImpl(
       ocsp_staple_policy_(config.ocspStaplePolicy()) {
   if (!creation_status.ok()) {
     return;
+  }
+
+  // The supported compliance profiles override the listener signature list with classical schemes.
+  if (!config.compliancePolicy().has_value()) {
+    enabled_mldsa_key_types_ =
+        enabledMlDsaKeyTypes(capabilities_.provides_sigalgs ? "" : config.signatureAlgorithms());
   }
 
   // Validate certificate-level tls_params so bad values are rejected at config load rather than
@@ -632,7 +661,8 @@ ServerContextImpl::getClientMlDsaCapabilities(const SSL_CLIENT_HELLO& ssl_client
   uint16_t signature_algorithm;
   while (CBS_get_u16(&signature_algorithms, &signature_algorithm)) {
     const int key_type = mlDsaKeyType(signature_algorithm);
-    if (key_type != EVP_PKEY_NONE && !absl::c_linear_search(capabilities, key_type)) {
+    if (absl::c_linear_search(enabled_mldsa_key_types_, key_type) &&
+        !absl::c_linear_search(capabilities, key_type)) {
       capabilities.push_back(key_type);
     }
   }

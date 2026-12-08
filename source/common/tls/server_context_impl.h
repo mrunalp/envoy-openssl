@@ -75,7 +75,7 @@ public:
 
   Ssl::CurveNIDVector getClientEcdsaCapabilities(const SSL_CLIENT_HELLO& ssl_client_hello) const;
 
-  // Returns the ML-DSA key types for which the client offers a signature algorithm. ML-DSA is only
+  // Returns the ML-DSA key types offered by the client and enabled on the listener. ML-DSA is only
   // defined for TLS 1.3, so the result is empty unless both the client and this context support
   // TLS 1.3.
   Ssl::MlDsaPkeyTypeVector
@@ -108,6 +108,7 @@ private:
   absl::StatusOr<SessionContextID>
   generateHashForSessionContextId(const std::vector<std::string>& server_names);
 
+  Ssl::MlDsaPkeyTypeVector enabled_mldsa_key_types_;
   Ssl::TlsCertificateSelectorPtr tls_certificate_selector_;
   const std::vector<Envoy::Ssl::ServerContextConfig::SessionTicketKey> session_ticket_keys_;
   std::optional<SessionContextID> session_context_id_;

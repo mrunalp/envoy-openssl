@@ -195,11 +195,17 @@ cfg = san_dns_server2_cert.cfg
 issuer = ca
 info_header = san_dns_ecdsa_2_cert_info.h
 
-# The ML-DSA-65 key is in the seed-only encoding, the only one BoringSSL accepts. It was generated
-# with `openssl genpkey -algorithm ML-DSA-65 -provparam ml-dsa.output_formats=seed-only`.
+# ML-DSA test keys use the seed-only encoding required by BoringSSL. Generate them with
+# openssl genpkey -algorithm ML-DSA-{44,65} -provparam ml-dsa.output_formats=seed-only.
+[cert san_dns_mldsa44_1]
+key = san_dns_mldsa44_1_key.pem
+cfg = san_dns_mldsa_cert.cfg
+issuer = ca
+info_header = san_dns_mldsa44_1_cert_info.h
+
 [cert san_dns_mldsa65_1]
 key = san_dns_mldsa65_1_key.pem
-cfg = san_dns_server1_cert.cfg
+cfg = san_dns_mldsa_cert.cfg
 issuer = ca
 info_header = san_dns_mldsa65_1_cert_info.h
 

@@ -183,8 +183,8 @@ Certificate selection rules:
   It falls back to the first cert in the whole list if there is no cert selected.
 * The key types are preferred in this order:
 
-  * ML-DSA, if the client offers the signature algorithm of the ML-DSA parameter set of the certificate, which is only
-    defined for TLS 1.3. The OpenSSL build supports ``mldsa44``, ``mldsa65``, and ``mldsa87`` with OpenSSL 3.5.
+  * ML-DSA, if the TLS 1.3 client offers the signature algorithm for the certificate's parameter set and the listener
+    permits that algorithm. The OpenSSL build supports ``mldsa44``, ``mldsa65``, and ``mldsa87`` with OpenSSL 3.5.
     ML-DSA certificate selection applies to TCP listeners outside FIPS mode.
   * P-256, P-384 or P-521 ECDSA, if the client supports the curve of the certificate.
   * RSA.
