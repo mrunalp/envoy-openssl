@@ -1,5 +1,6 @@
 #include "test/test_runner.h"
 
+#include <cstdlib>
 #include <regex>
 
 #include "source/common/common/logger.h"
@@ -26,6 +27,14 @@
 class OpenSSLConf {
 public:
   OpenSSLConf(const char* config) {
+    // A re-executed test can supply its own system_default before OpenSSL initializes.
+    if (const char* override_path = std::getenv("ENVOY_TEST_OPENSSL_CONF")) {
+      if (setenv("OPENSSL_CONF", override_path, 1) != 0) {
+        throw std::runtime_error("Failed to set OPENSSL_CONF");
+      }
+      return;
+    }
+    path_ = "/tmp/openssl.conf.XXXXXX";
     int fd = mkstemp(path_.data());
     if (fd != -1) {
       FILE* file = fdopen(fd, "w");
@@ -41,10 +50,14 @@ public:
     throw std::runtime_error("Failed to set up OPENSSL_CONF");
   }
 
-  ~OpenSSLConf() { unlink(path_.c_str()); }
+  ~OpenSSLConf() {
+    if (!path_.empty()) {
+      unlink(path_.c_str());
+    }
+  }
 
 private:
-  std::string path_{"/tmp/openssl.conf.XXXXXX"};
+  std::string path_;
 };
 
 static OpenSSLConf openssl_conf(R"(
