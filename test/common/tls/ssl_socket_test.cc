@@ -1,4 +1,5 @@
 #include <cstdint>
+#include <cstdlib>
 #include <memory>
 #include <optional>
 #include <string>
@@ -2743,6 +2744,34 @@ TEST_P(SslSocketTest, MultiCertMlDsaListenerSignatureAlgorithms) {
 }
 
 #ifdef ENVOY_SSL_OPENSSL
+// OpenSSL loads system_default once per process. The threadsafe death-test runner execs a
+// fresh copy with the test configuration before OpenSSL creates any SSL_CTX.
+TEST_P(SslSocketTest, MultiCertMlDsaInheritedSignatureAlgorithms) {
+  if (FIPS_mode()) {
+    GTEST_SKIP() << "ML-DSA leaf certificates are disabled in FIPS mode";
+  }
+  const auto previous = TestEnvironment::getOptionalEnvVar("ENVOY_TEST_OPENSSL_CONF");
+  TestEnvironment::setEnvVar(
+      "ENVOY_TEST_OPENSSL_CONF",
+      TestEnvironment::runfilesPath("test/common/tls/test_data/openssl_ecdsa_only.cfg"), 1);
+  EXPECT_EXIT(
+      {
+        GTEST_FLAG_SET(throw_on_failure, true);
+        const auto server = mlDsaServerCtxYaml("san_dns_mldsa65_1", "san_dns_ecdsa_1");
+        TestUtilOptions options(mlDsaClientCtxYaml("server1.example.com", kTls13WithMlDsa65,
+                                                   TEST_SAN_DNS_ECDSA_1_CERT_256_HASH),
+                                server, true, version_);
+        testUtil(options);
+        std::_Exit(HasFailure() ? 1 : 0);
+      },
+      testing::ExitedWithCode(0), "");
+  if (previous.has_value()) {
+    TestEnvironment::setEnvVar("ENVOY_TEST_OPENSSL_CONF", *previous, 1);
+  } else {
+    TestEnvironment::unsetEnvVar("ENVOY_TEST_OPENSSL_CONF");
+  }
+}
+
 TEST_P(SslSocketTest, MultiCertMlDsaRollbackKeepsFirstParameterSet) {
   if (FIPS_mode()) {
     GTEST_SKIP() << "ML-DSA leaf certificates are disabled in FIPS mode";

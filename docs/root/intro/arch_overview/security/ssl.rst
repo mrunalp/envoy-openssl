@@ -185,6 +185,8 @@ Certificate selection rules:
 
   * ML-DSA, if the TLS 1.3 client offers the signature algorithm for the certificate's parameter set and the listener
     permits that algorithm. The OpenSSL build supports ``mldsa44``, ``mldsa65``, and ``mldsa87`` with OpenSSL 3.5.
+    When the listener omits ``signature_algorithms``, the OpenSSL build uses the signature algorithms allowed by
+    its OpenSSL context, including the process's ``system_default`` configuration.
     ML-DSA certificate selection applies to TCP listeners outside FIPS mode.
   * P-256, P-384 or P-521 ECDSA, if the client supports the curve of the certificate.
   * RSA.
