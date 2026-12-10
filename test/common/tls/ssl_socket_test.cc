@@ -2744,6 +2744,27 @@ TEST_P(SslSocketTest, MultiCertMlDsaListenerSignatureAlgorithms) {
 }
 
 #ifdef ENVOY_SSL_OPENSSL
+TEST_P(SslSocketTest, MultiCertMlDsaServerKeyShareGroups) {
+  if (FIPS_mode()) {
+    GTEST_SKIP() << "ML-DSA leaf certificates are disabled in FIPS mode";
+  }
+  const auto server = mlDsaServerCtxYaml("san_dns_ecdsa_1", "san_dns_mldsa65_1",
+                                         "{ecdh_curves: ['*brainpoolP256r1', X25519]}");
+  const auto client = mlDsaClientCtxYaml("server1.example.com", R"EOF(
+    tls_minimum_protocol_version: TLSv1_3
+    tls_maximum_protocol_version: TLSv1_3
+    ecdh_curves: [X25519]
+    signature_algorithms: [mldsa65, rsa_pss_rsae_sha256])EOF",
+                                         TEST_SAN_DNS_MLDSA65_1_CERT_256_HASH);
+  TestScopedRuntime runtime;
+  for (const auto* guard : {"true", "false"}) {
+    SCOPED_TRACE(guard);
+    runtime.mergeValues({{"envoy.reloadable_features.tls_mldsa_certificate_selection", guard}});
+    TestUtilOptions options(client, server, true, version_);
+    testUtil(options);
+  }
+}
+
 // OpenSSL loads system_default once per process. The threadsafe death-test runner execs a
 // fresh copy with the test configuration before OpenSSL creates any SSL_CTX.
 TEST_P(SslSocketTest, MultiCertMlDsaInheritedSignatureAlgorithms) {

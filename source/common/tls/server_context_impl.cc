@@ -2,6 +2,10 @@
 
 #include <openssl/ssl.h>
 
+#ifdef ENVOY_SSL_OPENSSL
+#include <ext/openssl/ssl.h>
+#endif
+
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -155,49 +159,22 @@ int mlDsaKeyType(uint16_t signature_algorithm) {
 }
 
 #ifdef ENVOY_SSL_OPENSSL
-// OpenSSL 3.5 has no getter for an SSL_CTX's configured SignatureAlgorithms. The same
-// list governs server signatures and the signature_algorithms extension sent by a client
-// using this context (ClientSignatureAlgorithms governs client authentication instead).
-// Read that extension once at listener setup. The in-memory peer stops at ClientHello.
 absl::StatusOr<Ssl::MlDsaPkeyTypeVector> inheritedMlDsaKeyTypes(SSL_CTX* listener_ctx) {
-  bssl::UniquePtr<SSL_CTX> reader_ctx(SSL_CTX_new(TLS_method()));
-  bssl::UniquePtr<SSL> client(SSL_new(listener_ctx));
-  bssl::UniquePtr<BIO> to_reader(BIO_new(BIO_s_mem()));
-  bssl::UniquePtr<BIO> to_client(BIO_new(BIO_s_mem()));
-  if (!reader_ctx || !client || !to_reader || !to_client) {
-    return absl::InternalError("Unable to allocate OpenSSL signature policy reader");
+  std::array<uint16_t, MlDsaSchemes.size()> schemes;
+  std::array<uint8_t, MlDsaSchemes.size()> allowed;
+  for (size_t i = 0; i < schemes.size(); ++i) {
+    schemes[i] = MlDsaSchemes[i].signature_algorithm;
   }
-
-  SSL_CTX_set_select_certificate_cb(reader_ctx.get(), [](const SSL_CLIENT_HELLO* hello) {
-    auto& enabled = *static_cast<Ssl::MlDsaPkeyTypeVector*>(SSL_get_app_data(hello->ssl));
-    CBS algorithms;
-    if (getSignatureAlgorithms(*hello, algorithms)) {
-      uint16_t algorithm;
-      while (CBS_get_u16(&algorithms, &algorithm)) {
-        const int key_type = mlDsaKeyType(algorithm);
-        if (key_type != EVP_PKEY_NONE) {
-          enabled.push_back(key_type);
-        }
-      }
-    }
-    return ssl_select_cert_retry;
-  });
+  if (!ext_SSL_CTX_get_shared_signature_algorithms(listener_ctx, schemes.data(), schemes.size(),
+                                                   allowed.data())) {
+    return absl::InternalError(absl::StrCat("Unable to read OpenSSL signature policy: ",
+                                            Utility::getLastCryptoError().value_or("")));
+  }
   Ssl::MlDsaPkeyTypeVector enabled;
-  bssl::UniquePtr<SSL> reader(SSL_new(reader_ctx.get()));
-  if (!reader || !SSL_set_app_data(reader.get(), &enabled)) {
-    return absl::InternalError("Unable to initialize OpenSSL signature policy reader");
-  }
-  SSL_set_bio(client.get(), bssl::UpRef(to_client).release(), bssl::UpRef(to_reader).release());
-  SSL_set_bio(reader.get(), to_reader.release(), to_client.release());
-  const int connect_result = SSL_connect(client.get());
-  if (SSL_get_error(client.get(), connect_result) != SSL_ERROR_WANT_READ) {
-    return absl::InternalError(absl::StrCat("Unable to generate OpenSSL policy ClientHello: ",
-                                            Utility::getLastCryptoError().value_or("")));
-  }
-  const int accept_result = SSL_accept(reader.get());
-  if (SSL_get_error(reader.get(), accept_result) != SSL_ERROR_PENDING_CERTIFICATE) {
-    return absl::InternalError(absl::StrCat("Unable to read OpenSSL policy ClientHello: ",
-                                            Utility::getLastCryptoError().value_or("")));
+  for (size_t i = 0; i < allowed.size(); ++i) {
+    if (allowed[i]) {
+      enabled.push_back(MlDsaSchemes[i].key_type);
+    }
   }
   return enabled;
 }

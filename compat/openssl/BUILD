@@ -975,6 +975,7 @@ cc_library(
         "source/custom_bio.cc",
         "source/custom_bio.h",
         "source/err.cc",
+        "source/ext_SSL_CTX_get_shared_signature_algorithms.cc",
         "source/ext_SSL_get_all_async_fds.c",
         "source/iana_2_ossl_names.cc",
         "source/iana_2_ossl_names.h",

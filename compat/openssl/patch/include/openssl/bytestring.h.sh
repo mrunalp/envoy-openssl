@@ -44,6 +44,8 @@ uncomment.sh "$1" --comment -h \
   --uncomment-func-decl CBB_add_space \
   --uncomment-func-decl CBB_add_u8 \
   --uncomment-func-decl CBB_add_u16 \
+  --uncomment-func-decl CBB_add_u16_length_prefixed \
+  --uncomment-func-decl CBB_add_u24_length_prefixed \
   --uncomment-regex 'BORINGSSL_MAKE_STACK_TRAITS(CBB,' \
   --uncomment-using ScopedCBB \
   --uncomment-func-decl CBS_get_u64_decimal \
