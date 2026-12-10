@@ -2116,7 +2116,7 @@ TEST(SSLTest, test_SSL_CTX_set_custom_verify_alert_codes) {
     // specified TLS alert to the server and cause a handshake failure.
     SSL_CTX_set_custom_verify(
         client_ctx.get(), SSL_VERIFY_PEER,
-        [](SSL* ssl, uint8_t* out_alert)->enum ssl_verify_result_t {
+        [](SSL * ssl, uint8_t* out_alert)->enum ssl_verify_result_t {
           *out_alert = *static_cast<uint8_t*>(SSL_get_app_data(ssl));
           return ssl_verify_invalid;
         });
