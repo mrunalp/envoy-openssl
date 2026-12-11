@@ -911,6 +911,7 @@ cc_library(
         "source/SSL_CTX_set_select_certificate_cb.h",
         "source/SSL_get_curve_name.cc",
         "source/err.cc",
+        "source/ext_SSL_CTX_get_shared_signature_algorithms.cc",
         "source/ext_SSL_get_all_async_fds.c",
         "source/iana_2_ossl_names.cc",
         "source/iana_2_ossl_names.h",

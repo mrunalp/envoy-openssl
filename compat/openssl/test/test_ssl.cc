@@ -9,6 +9,7 @@
 #include <sys/socket.h>
 
 #ifdef BSSL_COMPAT
+#include <ext/openssl/ssl.h>
 #include <ossl.h>
 #endif
 
@@ -1440,6 +1441,19 @@ TEST(SSLTest, test_SSL_alert_from_verify_result) {
 }
 
 #ifdef BSSL_COMPAT
+TEST(SSLTest, MlDsaServerSignaturePolicy) {
+  bssl::UniquePtr<SSL_CTX> listener(SSL_CTX_new(TLS_server_method()));
+  ASSERT_NE(nullptr, listener);
+  ASSERT_EQ(1, ossl.ossl_SSL_CTX_set1_sigalgs_list(listener.get(), "mldsa87:mldsa44"));
+  ASSERT_EQ(1, ossl.ossl_SSL_CTX_set1_client_sigalgs_list(listener.get(), "mldsa65"));
+  const uint16_t schemes[] = {SSL_SIGN_ML_DSA_44, SSL_SIGN_ML_DSA_65, SSL_SIGN_ML_DSA_87};
+  uint8_t allowed[3];
+  ASSERT_EQ(1, ext_SSL_CTX_get_shared_signature_algorithms(listener.get(), schemes, 3, allowed));
+  EXPECT_EQ(1, allowed[0]);
+  EXPECT_EQ(0, allowed[1]);
+  EXPECT_EQ(1, allowed[2]);
+}
+
 // Exercise the provider-backed EVP_PKEY and the wire signature scheme together.
 TEST(SSLTest, MlDsaHandshakes) {
   const struct {
